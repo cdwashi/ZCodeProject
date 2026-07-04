@@ -1,0 +1,26 @@
+# Build artifacts
+dist/
+node_modules/
+
+# Test / dev only (not needed in the production image)
+src/**/*.test.ts
+src/**/*.test.tsx
+scripts/
+coverage/
+
+# Local env / editor / OS
+.env
+.env.*
+!.env.example
+.vscode/
+.idea/
+.DS_Store
+*.log
+npm-debug.log*
+
+# Vite cache
+.vite/
+
+# Git
+.git/
+.gitignore

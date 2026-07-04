@@ -1,0 +1,12 @@
+{
+  "id": "00000000-0000-4000-8000-000000000000",
+  "meetName": "Neutral meet",
+  "trackCode": "NEU",
+  "postBias": { "byPost": [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0] },
+  "windEffectStrength": 0.3,
+  "surfaceBias": { "frontRunner": 1.0, "closer": 1.0 },
+  "jockeyForm": [],
+  "trainerForm": [],
+  "distanceSurfaceTrends": [],
+  "$comment": "Built-in read-only Neutral meet (§5.4). All multipliers 1.00, no favored wind. Every horse scores 50 on Component E and that component does not differentiate the field. Ships with the app."
+}

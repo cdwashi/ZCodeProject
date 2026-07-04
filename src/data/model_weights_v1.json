@@ -1,0 +1,102 @@
+{
+  "formatVersion": "1.0",
+  "$comment": "Fixed expert-default model coefficients for TRS v1 (§6.4, §6.6, AT-6). Not user-tunable in v1 (NG4); tuning deferred to v2. All values documented and rendered on the 'How the model works' page.",
+
+  "blendWeights": {
+    "$comment": "Composite rating R_i = wA·A + wB·B + wC·C + wD·D + wE·E (§6.6). Weights sum to 1.0.",
+    "A": 0.22,
+    "B": 0.26,
+    "C": 0.20,
+    "D": 0.24,
+    "E": 0.08
+  },
+
+  "componentB_speedFigure": {
+    "$comment": "Component B sub-weights (§6.2): best-of-last-3, recency-weighted avg of 5, trend.",
+    "bestOfLast3": 0.40,
+    "recencyWeightedAverage": 0.40,
+    "trend": 0.20,
+    "recencyWeights": [0.35, 0.25, 0.18, 0.13, 0.09]
+  },
+
+  "componentA_ainslie": {
+    "$comment": "Component A sub-weights (§6.1): class, form cycle, consistency, connections, post & weight.",
+    "class": 0.30,
+    "formCycle": 0.25,
+    "consistency": 0.15,
+    "connections": 0.15,
+    "postWeight": 0.15
+  },
+
+  "componentC_pace": {
+    "$comment": "Pace scenario × running-style matchup matrix (§6.3). cell[style][scenario] = score 0–100. Styles E/EP/P/S; scenarios soft/honest/contested/meltdown derived from count of E+EP horses.",
+    "scenarioThresholds": {
+      "soft": [0, 1],
+      "honest": 2,
+      "contested": 3,
+      "meltdown": 4
+    },
+    "matchupMatrix": {
+      "E":  { "soft": 90, "honest": 70, "contested": 45, "meltdown": 25 },
+      "EP": { "soft": 75, "honest": 72, "contested": 55, "meltdown": 40 },
+      "P":  { "soft": 55, "honest": 65, "contested": 72, "meltdown": 80 },
+      "S":  { "soft": 35, "honest": 55, "contested": 70, "meltdown": 90 }
+    },
+    "earlyLateAdjustMax": 10,
+    "windStyleGain": {
+      "$comment": "Per §6.3 wind rule: E/EP gain +8·windEffectStrength·(windSpeedMph/15) on favored wind; closers lose the same. Reversed for opposing wind.",
+      "coefficient": 8
+    }
+  },
+
+  "componentD_benter": {
+    "$comment": "Component D — Benter-inspired conditional-logit-style multinomial (§6.4). Feature coefficients β_k (expert defaults). Features are standardized within-field before applying. Temperature τ calibrates so an 8-horse field yields favorite pWin 0.25–0.45.",
+    "temperature": 0.85,
+    "coefficients": {
+      "normalizedSpeedRating": 1.00,
+      "classRating": 0.45,
+      "formCycleRating": 0.35,
+      "paceFitRating": 0.50,
+      "postBiasMultiplier": 0.80,
+      "connectionsFactor": 0.40,
+      "weightDelta": -0.05,
+      "daysSinceLastRace": -0.15,
+      "distanceSurfaceSuitability": 0.45,
+      "recordReliability": 0.20
+    },
+    "interaction": {
+      "$comment": "paceFit × early-speed-count captures lone-speed advantage (§6.4).",
+      "name": "paceFit_earlySpeedCount",
+      "coefficient": 0.25
+    }
+  },
+
+  "probabilityBlend": {
+    "$comment": "Win probability blend (§6.6): 70% softmax-over-composite + 30% Component D multinomial, then renormalized.",
+    "softmaxScaleConstant": 12,
+    "blendComposite": 0.70,
+    "blendBenter": 0.30
+  },
+
+  "confidence": {
+    "$comment": "Per-entrant confidence deductions (§6.6). Starts at 100.",
+    "missingPerformancePerBelow5": 12,
+    "missingFractionalsOrSpeedFigure": 6,
+    "allAiGenerated": 8,
+    "mostRecentOver90Days": 5,
+    "unmatchedJockeyOrTrainerNonNeutral": 5
+  },
+
+  "marketModel": {
+    "$comment": "Simulated public pool crowd distribution (§8.2). longshot-bias exponent γ < 1 inflates longshots.",
+    "longshotBiasGamma": 0.92,
+    "poolShares": {
+      "win": 0.40,
+      "place": 0.15,
+      "show": 0.10,
+      "exacta": 0.15,
+      "quinella": 0.05,
+      "trifecta": 0.15
+    }
+  }
+}
