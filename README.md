@@ -214,33 +214,36 @@ docker run -p 8080:8080 -e BASE_PATH=/trs/ trs
 1. In Coolify, create a new **Dockerfile-based** application and point it at
    this repo. Coolify detects the `Dockerfile` at the repo root automatically.
 2. Set the **port** to `8080` (what `EXPOSE` declares and nginx listens on).
-3. Add the environment variable `BASE_PATH=/trs/` (or your chosen subfolder) in
+3. Set the **Domain/FQDN** to your subfolder URL, e.g. `https://yourdomain.com/trs`.
+4. Add the environment variable `BASE_PATH=/trs/` (or your chosen subfolder) in
    Coolify's env panel — unless deploying to a subdomain root.
-4. Turn on the **webhook** so pushes to `main` redeploy automatically.
-5. Coolify's reverse proxy terminates TLS and forwards `/trs/` traffic to the
-   container's port 8080.
+5. **Leave "Strip Prefixes" DISABLED.** nginx inside the container handles the
+   `/trs/` prefix itself (rewrites the HTML asset URLs AND routes the prefixed
+   paths). The container is also robust if stripping is on, but the recommended
+   setup is to forward the full path.
+6. Turn on the **webhook** so pushes to `main` redeploy automatically.
 
-### Hostinger VPS subfolder routing
+> 💡 **If you see a blank page after deploy**, the most common cause is a
+> mismatch between `BASE_PATH` and the actual URL path. Open the browser's
+> Network tab (F12) and check whether the `.js`/`.css` requests return 404 —
+> that means the asset URL prefix in the HTML doesn't match what the proxy
+> forwards. Re-check `BASE_PATH` matches your FQDN path exactly (both with
+> leading+trailing slashes, e.g. `BASE_PATH=/trs/` for `…/trs`).
 
-For the app to be reachable at `https://yourdomain.com/trs/` while other apps
-serve off the same domain, configure the front-most reverse proxy on the VPS
-(typically Caddy, Traefik, or nginx — often installed alongside Coolify) to
-**strip the `/trs/` prefix** before forwarding to the container. The container
-must then receive requests **as if it were at `/`**, with `BASE_PATH=/trs/`
-set so the HTML it returns uses the `/trs/`-prefixed asset URLs.
+### How the subfolder routing works (under the hood)
 
-Example nginx location for the VPS-level proxy:
+The container is self-contained — it does NOT require a separate reverse-proxy
+config on the VPS. nginx inside the image:
 
-```nginx
-location /trs/ {
-    # Strip the prefix and forward to the Coolify-managed container.
-    rewrite ^/trs/?(.*)$ /$1 break;
-    proxy_pass http://127.0.0.1:<coolify-assigned-port>;
-    proxy_set_header Host $host;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-}
-```
+1. The entrypoint (`docker-entrypoint.sh`) rewrites `index.html` at startup so
+   asset URLs become `/trs/assets/...` (matching what the browser requests).
+2. nginx routes **both** `/trs/assets/x` (proxy preserved the prefix) **and**
+   `/assets/x` (proxy stripped it) to the same file, so the container works
+   regardless of the proxy's prefix handling.
+3. Any unknown path falls back to `index.html` (client-side SPA routing).
+
+So for a Hostinger subfolder deploy, no extra Caddy/Traefik/nginx config is
+needed on the VPS beyond pointing the FQDN at the Coolify container.
 
 > ⚠️ **First-deploy gotcha**: because TRS stores everything in the browser's
 > IndexedDB (no server state), data does **not** move between root and

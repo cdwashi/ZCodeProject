@@ -477,3 +477,58 @@ Final verification:
 
 Total: ~8,600 lines incl. tests; ~5,000 lines production logic; production
 bundle 464 KB (144 KB gzipped); container image 48.7 MB.
+
+---
+
+## 10. Post-deploy fix: Coolify subfolder routing (✅ COMPLETE)
+
+After pushing to GitHub and deploying via Coolify → Hostinger, the app showed
+a **blank page** at `https://www.mydomain.com/trs/` despite Coolify reporting a
+successful deploy.
+
+### Root cause
+The original nginx config relied entirely on the front proxy (Coolify's
+Traefik) handling the `/trs/` prefix. With Coolify's **"Strip Prefixes" = ON**,
+the failure chain was:
+
+1. Browser → `https://mydomain.com/trs/` → Traefik strips → container sees `/`
+2. Entrypoint rewrites HTML to `/trs/assets/...` (correct for the browser)
+3. Browser requests `https://mydomain.com/trs/assets/index-*.js` → Traefik
+   strips again → container sees `/assets/index-*.js`
+4. Container's nginx was configured as-if-root and the rewrite created a path
+   mismatch → **JS bundle 404 → blank page**
+
+The deeper design flaw: depending on the external proxy's exact prefix
+handling made the container fragile.
+
+### Fix — nginx now self-contained (3 files)
+| File | Change |
+|---|---|
+| `nginx.conf` | Added `location ~ ^/[^/]+/assets/` that strips the prefix and re-routes, so **both** `/trs/assets/x` (proxy preserved) **and** `/assets/x` (proxy stripped) resolve to the same file. Container now works regardless of the proxy's prefix handling. |
+| `docker-entrypoint.sh` | Clarified comment (logic unchanged) — nginx handles the prefix internally, so do NOT strip at the proxy. |
+| `Dockerfile` | Removed redundant `sed` port-rewrite (nginx.conf now hardcodes 8080 directly). |
+
+### Verification
+Rebuilt the image and tested **both** Coolify proxy scenarios against the
+container:
+- **Prefix preserved** (`/trs/...` forwarded): `/trs/` → 200, `/trs/assets/...js` → 200 ✓
+- **Prefix stripped** (container sees root): `/` → 200, `/trs/assets/...js` → 200, `/assets/...js` → 200 ✓
+- **Full Playwright smoke test** (19 checks) passed against `http://localhost:8091/trs/` — the complete race runs end-to-end in a real Chromium hitting the subfolder URL, zero console errors.
+
+### README corrected
+The Deployment section was updated:
+- **"Leave Strip Prefixes DISABLED"** (was implicitly recommending stripping via the VPS-proxy snippet)
+- Added a "blank page after deploy" troubleshooting note (check F12 → Network for 404s; verify `BASE_PATH` matches the FQDN path)
+- Replaced the Hostinger VPS reverse-proxy snippet with a "How the subfolder routing works (under the hood)" explanation — **no extra VPS proxy config is needed**; the container is self-contained.
+
+### Corrected Coolify settings
+| Setting | Value |
+|---|---|
+| Domain/FQDN | `https://mydomain.com/trs` |
+| Environment | `BASE_PATH=/trs/` |
+| Port | `8080` |
+| **Strip Prefixes** | **DISABLED** ⬅️ the one change from the broken config |
+| Docker Build Stage Target | blank |
+
+The image is now robust to however Coolify's Traefik handles the prefix, but
+forwarding the full path (Strip Prefixes OFF) is the recommended setup.
