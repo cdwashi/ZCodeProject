@@ -3,8 +3,8 @@
 **Project:** Thoroughbred Race Simulator (TRS) v1.0
 **PRD source:** `G:\My Drive\Saved Reports\Horse Sim\thoroughbred-race-simulator-PRD-v1.md`
 **Working dir:** `C:\Users\cdwas\ZCodeProject`
-**Last updated:** 2026-07-02 (end of Phase 1)
-**Status:** Phases 0–1 complete & verified; paused for user review before Phase 2.
+**Last updated:** 2026-07-04 (deployment revert + payouts dispatch fix)
+**Status:** v1.0 feature-complete; all phases verified (213 tests); deployment + payouts fixes applied.
 
 ---
 
@@ -532,3 +532,81 @@ The Deployment section was updated:
 
 The image is now robust to however Coolify's Traefik handles the prefix, but
 forwarding the full path (Strip Prefixes OFF) is the recommended setup.
+
+---
+
+## 11. Post-deploy fixes round 2: deployment revert + payouts dispatch bug (✅ COMPLETE)
+
+> ⚠️ **§10's self-contained-nginx approach was REVERTED.** The §10 changes
+> (nginx handles the `/trs/` prefix internally, "Strip Prefixes DISABLED") did
+> **not** fix the live blank page — the real cause was Traefik routing `/trs/`
+> to the wrong (root) app, which no container-side change can affect. §11a
+> restores the **verified §8** deployment files. The corrected Coolify setup is
+> therefore **Strip Prefixes = ON** + `BASE_PATH=/trs/`, **not** §10's OFF.
+
+### 11a. Deployment files reverted to the verified §8 approach (Path A)
+| File | Change (back to §8) |
+|---|---|
+| `Dockerfile` | Restored the `sed` step that rewrites `listen 80;` → `listen 8080;` at build time (§10 had removed it). |
+| `nginx.conf` | Back to `listen 80;` (sed-rewritten to 8080); removed §10's internal `location ~ ^/[^/]+/assets/` prefix-stripping block. |
+| `docker-entrypoint.sh` | Header comment restored to "proxy must forward WITHOUT the subfolder prefix" (logic was already identical to §8). |
+
+Verified: all three files confirmed **LF** line endings (no CRLF) so the
+entrypoint runs cleanly inside the Linux container. The revert touched **only**
+deployment files — the app bundle is unaffected (deployment files are never
+imported by the SPA). Deployment philosophy is again: **Coolify strips `/trs/`
+before forwarding → nginx sees root paths.**
+
+### 11b. Payouts / bet-settlement display bug — the missing `finishRace` dispatch
+- **Symptom:** after a race, the Payouts table was empty and "Your Bet
+  Settlements" said "No bets placed on this race."
+- **Root cause:** `computePayouts` runs only on the `finishRace` transition
+  (`live_race → official_result`, store.ts). A grep of every UI screen showed
+  **none ever dispatched `finishRace`** — the Betting run button dispatched
+  `loadGate` + `startRace` only. So the result object got the finish *order*
+  (from `startRace`→`runSimulation`) but payouts/bet-settlements were never
+  merged in. Unit tests passed because `store.test.ts` dispatches `finishRace`
+  directly; the headless smoke passed because it only asserted the "Payouts"
+  *heading* existed, not that rows populated.
+- **Diagnosis:** pre-existing app bug, **unrelated to deployment** (the bundle
+  hash was byte-identical before and after the §11a revert).
+- **Fix (kept the original §9.1 design logic):** the `live_race` phase is a real
+  animated broadcast phase; `finishRace` should fire when the live animation
+  reaches the wire — exactly the `live_race → official_result` transition. The
+  `RaceCanvas` knows when that happens but had no completion callback.
+
+| File | Change |
+|---|---|
+| `src/ui/components/RaceCanvas.tsx` | Added optional `onComplete?: () => void` prop, fired **once** (guarded by a `completedRef` that resets per new result) when the animation loop hits the final tick. Replay mode never triggers it (gated by the caller). |
+| `src/ui/screens/ResultsScreen.tsx` | Passes `onComplete={() => dispatch('finishRace')}` only when `!runtime.replayMode && presentation === 'live_race'`, so a post-race Restart or an actual replay cannot re-advance the machine. |
+| `scripts/smoke.mjs` | Hardened: clicks 4× speed, waits for a `$` payout cell, and asserts the bet-settlement empty placeholder is replaced (was only checking the heading). |
+
+**Code-review catch:** the first cut gated `onComplete` on
+`presentation === 'live_race'` alone. Review flagged that the `replay`
+transition re-enters `live_race` (`replay_available → live_race` +
+`enterReplayMode`), so during a replay the guard would have fired `finishRace`
+again. Added the `!runtime.replayMode` condition to honor the documented
+"replay never re-triggers it" contract. (The replay path is currently
+unreachable in the UI because `showPayouts` is never dispatched, but the guard
+is correct regardless.)
+
+### 11c. Known minor limitation
+Payouts compute when the **live animation reaches the wire**. If a user
+navigates off the Results tab mid-playback, the canvas unmounts and
+`finishRace` is deferred until they return and the animation plays through.
+This is faithful to the broadcast metaphor (results post when the race
+concludes); the canvas's own Restart and "Race again" are unaffected.
+
+### 11d. Verification snapshot
+```
+Typecheck:  tsc -b --noEmit → exit 0
+Tests:      vitest run → 19 files, 213 tests, all passed
+Build:      vite build → 464.71 KB / 144.28 KB gzipped
+Smoke:      21 checks, all passed, ZERO console/page errors
+            (incl. new "payouts populate" + "bet settlement replaced placeholder")
+```
+
+Browser-verified end-to-end: a Win bet on a 3rd-place finisher correctly settled
+as `lose` / $0 return / −$2 net; all six pools (W/P/S/Exacta(Perfecta)/Quinella/
+Trifecta) populated with realistic payouts; phase chip advanced
+`live_race → official_result` at the wire.

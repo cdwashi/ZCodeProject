@@ -67,6 +67,7 @@ export function ResultsScreen() {
         horses={renderHorses}
         distanceFurlongs={race.distanceFurlongs}
         mode={runtime.replayMode ? 'replay' : 'live'}
+        onComplete={!runtime.replayMode && presentation === 'live_race' ? () => dispatch('finishRace') : undefined}
       />
 
       <Card title="Official Result" actions={<Chip>{presentation}</Chip>}>

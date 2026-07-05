@@ -3,13 +3,8 @@
 #
 # Injects the deployment base path into index.html at container start, so a
 # single image can be served at the domain root (BASE_PATH=/) or any subfolder
-# (BASE_PATH=/trs/).
-#
-# For reverse-proxy (Coolify/Traefik/Caddy) subfolder deploys: nginx inside
-# this container handles the prefix itself, so DO NOT strip the prefix at the
-# proxy — forward the full /trs/... path. nginx rewrites the HTML asset URLs to
-# the prefixed form AND routes both /trs/assets/x and /assets/x so the container
-# is robust either way.
+# (BASE_PATH=/trs/). Coolify / your reverse proxy must forward requests to this
+# container WITHOUT the subfolder prefix (nginx sees paths as if at "/").
 #
 # BASE_PATH must start and end with "/". Default: "/".
 

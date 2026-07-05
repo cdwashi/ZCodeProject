@@ -129,6 +129,19 @@ assert(await page.getByText(/Payouts/).isVisible(), 'payout table renders')
 // The race canvas mounted (Phase 4B animation).
 assert(await page.locator('canvas[aria-label="Race animation"]').count() === 1, 'race animation canvas mounted')
 
+// Payouts + bet settlements only compute once the live animation reaches the
+// wire (live_race → official_result fires computePayouts, §9.1). Speed the
+// playback to 4× and wait for the first $ payout cell to appear.
+await page.getByRole('button', { name: '4×', exact: true }).click()
+const payoutCell = page.locator('td.num', { hasText: '$' }).first()
+await payoutCell.waitFor({ state: 'visible', timeout: 60000 })
+assert(await payoutCell.isVisible(), 'payouts populate after the race concludes (finishRace fired)')
+// The bet placed earlier is settled in the same computePayouts pass (the merged
+// result carries both payouts and betSettlements in one render), so the
+// settlement card's "No bets placed" placeholder must now be gone.
+const emptySettlement = await page.getByText('No bets placed on this race').count()
+assert(emptySettlement === 0, 'bet settlement replaced the empty placeholder')
+
 // ── Determinism check: race again same seed ───────────────────────────────
 console.log('\n[Determinism]')
 const resultSummary1 = await page.locator('pre.mono').first().innerText()

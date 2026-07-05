@@ -28,11 +28,18 @@ export interface RaceCanvasProps {
   mode: 'live' | 'replay'
   /** Default followed horse (drone view). Defaults to the favorite = program of winner. */
   initialFollow?: number
+  /**
+   * Fired once when the live animation reaches the wire. The host uses this to
+   * advance the presentation machine (live_race → official_result), which is the
+   * transition that computes payouts + bet settlements (§9.1). Only invoked in
+   * live mode; replay never re-triggers it.
+   */
+  onComplete?: () => void
 }
 
 const TICK_MS = 100 // base 0.1s per tick (§7.3)
 
-export function RaceCanvas({ result, horses, distanceFurlongs, mode, initialFollow }: RaceCanvasProps) {
+export function RaceCanvas({ result, horses, distanceFurlongs, mode, initialFollow, onComplete }: RaceCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [view, setView] = useState<ViewMode>('overhead')
   const [follow, setFollow] = useState<number>(initialFollow ?? result.officialOrder[0] ?? 1)
@@ -43,6 +50,12 @@ export function RaceCanvas({ result, horses, distanceFurlongs, mode, initialFoll
     typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
   )
   const tickRef = useRef(0)
+  // Guards against firing onComplete more than once per live race. Reset when a
+  // new result arrives (new race or merged payouts).
+  const completedRef = useRef(false)
+  useEffect(() => {
+    completedRef.current = false
+  }, [result])
 
   const totalTicks = result.positionTable.length
 
@@ -90,6 +103,11 @@ export function RaceCanvas({ result, horses, distanceFurlongs, mode, initialFoll
           setTick(tickRef.current)
         } else {
           setPlaying(false)
+          // Live race reached the wire → conclude it (compute payouts, §9.1).
+          if (!completedRef.current) {
+            completedRef.current = true
+            onComplete?.()
+          }
           return
         }
       }
